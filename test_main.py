@@ -1027,3 +1027,111 @@ def test_get_warning_only_for_non_paper_answers():
 
 def test_source_tags_have_the_exact_expected_values():
     assert SOURCE_TAGS == ("PAPERS", "PARTIAL", "GENERAL")
+
+from main import answer_question, make_openrouter_llm
+import requests
+
+def store_rsa_chunk(tmp_path):
+    add_chunks(
+        "u1",
+        [{"source": "a.pdf", "chunk_index": 3, "text": "RSA is vulnerable.", "embedding": [1.0, 0.0]}],
+        db_path=str(tmp_path),
+    )
+
+
+def test_answer_question_from_papers(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+
+    result = answer_question(
+        "u1", "car", lambda prompt: "SOURCE: PAPERS\nRSA is weak [1].", db_path=str(tmp_path)
+    )
+
+    assert result["source"] == "PAPERS"
+    assert result["answer"] == "RSA is weak [1]."
+    assert result["warning"] is None
+    assert result["sources"][0]["record"]["source"] == "a.pdf"
+
+
+def test_answer_question_general_warns_and_returns_no_sources(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+
+    result = answer_question(
+        "u1", "car", lambda prompt: "SOURCE: GENERAL\nA lattice is a grid.", db_path=str(tmp_path)
+    )
+
+    assert result["source"] == "GENERAL"
+    assert result["warning"]
+    assert result["sources"] == []
+
+
+def test_answer_question_sends_retrieved_text_to_the_llm(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+    seen = []
+
+    def spy_llm(prompt):
+        seen.append(prompt)
+        return "SOURCE: PAPERS\nOK"
+
+    answer_question("u1", "car", spy_llm, db_path=str(tmp_path))
+
+    assert "RSA is vulnerable." in seen[0]
+
+
+def test_answer_question_missing_tag_is_treated_as_general(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+
+    result = answer_question("u1", "car", lambda prompt: "No tag here.", db_path=str(tmp_path))
+
+    assert result["source"] == "GENERAL"
+    assert result["warning"]
+
+
+class FakeResponse:
+    def __init__(self, data, fail=False):
+        self._data = data
+        self._fail = fail
+
+    def raise_for_status(self):
+        if self._fail:
+            raise requests.HTTPError("429 Too Many Requests")
+
+    def json(self):
+        return self._data
+
+
+def test_openrouter_llm_sends_prompt_and_returns_reply(monkeypatch):
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["headers"] = headers
+        captured["json"] = json
+        return FakeResponse({"choices": [{"message": {"content": "SOURCE: PAPERS\nHi"}}]})
+
+    monkeypatch.setattr("main.requests.post", fake_post)
+
+    llm = make_openrouter_llm("key123", "some/model:free")
+
+    assert llm("Hello") == "SOURCE: PAPERS\nHi"
+    assert captured["headers"]["Authorization"] == "Bearer key123"
+    assert captured["json"]["model"] == "some/model:free"
+    assert captured["json"]["messages"][0]["content"] == "Hello"
+
+
+def test_openrouter_llm_raises_on_http_error(monkeypatch):
+    monkeypatch.setattr("main.requests.post", lambda *a, **k: FakeResponse({}, fail=True))
+
+    with pytest.raises(requests.HTTPError):
+        make_openrouter_llm("key123", "some/model:free")("Hello")
+
+
+def test_make_openrouter_llm_requires_key_and_model():
+    with pytest.raises(ValueError):
+        make_openrouter_llm("", "some/model:free")
+    with pytest.raises(ValueError):
+        make_openrouter_llm("key123", "")
+
+

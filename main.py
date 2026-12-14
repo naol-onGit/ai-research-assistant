@@ -1,3 +1,4 @@
+import requests
 from pathlib import Path
 import pymupdf as pymu
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -410,6 +411,43 @@ def split_source_tag(answer):
 def get_warning(tag):
     """Return the warning for a tag, or None when the answer is fully from the papers."""
     return WARNING_MESSAGES.get(tag, None)
+
+def answer_question(user_id, question, llm, top_k=3, min_score=None, db_path="chroma_db"):
+    """Search the user's papers, ask the LLM, and return the answer with its source type."""
+    results = search_user_chunks(user_id, question, top_k=top_k, min_score=min_score, db_path=db_path)
+    prompt = build_rag_prompt(question, results)
+    reply = llm(prompt)
+
+    tag, text = split_source_tag(reply)
+
+    return {
+        "answer": text,
+        "source": tag,
+        "warning": get_warning(tag),
+        "sources": results if tag != "GENERAL" else [],
+    }
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+def make_openrouter_llm(api_key, model, timeout=60):
+    """Return a function llm(prompt) that asks an Openrouter model and returns its text."""
+    if not api_key:
+        raise ValueError("An OpenRouter API key is required.")
+    if not model:
+        raise ValueError("A model name is required.")
+
+    def llm(prompt):
+        response = requests.post(
+            OPENROUTER_URL,
+            headers = {"Authorization": f"Bearer {api_key}"},
+            json = {"model": model, "messages": [{"role": "user", "content": prompt}]},
+            timeout = timeout
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
+
+    return llm
 
 def main():
     folder = Path("research_papers")
