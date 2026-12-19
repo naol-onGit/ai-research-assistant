@@ -1134,4 +1134,79 @@ def test_make_openrouter_llm_requires_key_and_model():
     with pytest.raises(ValueError):
         make_openrouter_llm("key123", "")
 
+import pymupdf
+from main import ingest_pdf
 
+class ConstantModel:
+    """Gives every text the same non-zero vector."""
+    def encode(self, texts):
+        return np.array([[1.0, 0.0] for _ in texts])
+
+
+def make_pdf(path, text=None):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    if text:
+        page.insert_text((72, 72), text)
+    doc.save(str(path))
+    doc.close()
+
+
+def test_ingest_pdf_stores_chunks(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: ConstantModel())
+    pdf = tmp_path / "paper.pdf"
+    make_pdf(pdf, "\n".join(["RSA is vulnerable."] * 6))
+    db = str(tmp_path / "db")
+
+    stored = ingest_pdf("u1", pdf, db_path=db, chunk_size=20, overlap=5)
+
+    collection = get_chroma_collection(db)
+    assert stored > 1
+    assert collection.count() == stored
+    assert collection.get()["metadatas"][0]["source"] == "paper.pdf"
+
+
+def test_ingest_pdf_twice_does_not_duplicate(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: ConstantModel())
+    pdf = tmp_path / "paper.pdf"
+    make_pdf(pdf, "\n".join(["RSA is vulnerable."] * 6))
+    db = str(tmp_path / "db")
+
+    first = ingest_pdf("u1", pdf, db_path=db, chunk_size=20, overlap=5)
+    second = ingest_pdf("u1", pdf, db_path=db, chunk_size=20, overlap=5)
+
+    assert first == second
+    assert get_chroma_collection(db).count() == first
+
+
+def test_ingest_pdf_removes_stale_chunks_when_paper_gets_shorter(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: ConstantModel())
+    pdf = tmp_path / "paper.pdf"
+    db = str(tmp_path / "db")
+
+    make_pdf(pdf, "\n".join(["RSA is vulnerable."] * 6))
+    ingest_pdf("u1", pdf, db_path=db, chunk_size=20, overlap=5)
+
+    make_pdf(pdf, "RSA is weak.")
+    stored = ingest_pdf("u1", pdf, db_path=db, chunk_size=20, overlap=5)
+
+    assert stored == 1
+    assert get_chroma_collection(db).count() == 1
+
+
+def test_ingest_pdf_rejects_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        ingest_pdf("u1", tmp_path / "nothing.pdf", db_path=str(tmp_path / "db"))
+
+
+def test_ingest_pdf_rejects_pdf_without_text(tmp_path):
+    pdf = tmp_path / "blank.pdf"
+    make_pdf(pdf)
+
+    with pytest.raises(ValueError):
+        ingest_pdf("u1", pdf, db_path=str(tmp_path / "db"))
+
+
+def test_ingest_pdf_requires_user_id(tmp_path):
+    with pytest.raises(ValueError):
+        ingest_pdf("", tmp_path / "paper.pdf", db_path=str(tmp_path / "db"))

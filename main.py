@@ -357,6 +357,24 @@ def delete_user_documents(user_id, source, db_path="chroma_db"):
 
 SOURCE_TAGS = ("PAPERS", "PARTIAL", "GENERAL")
 
+def ingest_pdf(user_id, pdf_path, db_path="chroma_db", chunk_size=500, overlap=50):
+    """Extract, chunk, embed and store one PDF for one user. Returns how many chunks were stored."""
+    if not user_id:
+        raise ValueError("user_id is required.")
+
+    pdf_path = Path(pdf_path)
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+
+    records = process_pdf_into_chunks(pdf_path, chunk_size=chunk_size, overlap=overlap)
+    if not any(record["text"].strip() for record in records):
+        raise ValueError("No text could be extracted from this PDF.")
+
+    embedded = embed_chunks(records)
+
+    delete_user_documents(user_id, pdf_path.name, db_path=db_path)
+    return add_chunks(user_id, embedded, db_path=db_path)
+
 def build_rag_prompt(question, results):
     """Build an LLM prompt from a question and (possible empty) search results."""
     question = question.strip()
