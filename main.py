@@ -5,6 +5,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 import csv
 import json
+import sqlite3
+from datetime import date
 
 def get_pdf_files(folder_path):
     folder_path = Path(folder_path)
@@ -494,6 +496,43 @@ def make_safe_llm(llm):
         return reply
 
     return safe_llm
+
+class QuotaExceededError(Exception):
+    """Raised when a user has used all of today's questions."""
+
+
+def consume_quota(user_id, limit, db_path="usage.db", today=None):
+    """Count one question for a user today. Returns how many are left."""
+    if not user_id:
+        raise ValueError("user_id is required.")
+    if limit < 1:
+        raise ValueError("limit must be at least 1.")
+
+    today = today or date.today().isoformat()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS usage ("
+                "user_id TEXT, day TEXT, count INTEGER, PRIMARY KEY (user_id, day))"
+            )
+            cursor = conn.execute(
+                "INSERT INTO usage (user_id, day, count) VALUES (?, ?, 1) "
+                "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1 WHERE count < ?",
+                (user_id, today, limit),
+            )
+            if cursor.rowcount == 0:
+                raise QuotaExceededError(
+                    f"Daily limit of {limit} questions reached. Try again tomorrow."
+                )
+            used = conn.execute(
+                "SELECT count FROM usage WHERE user_id = ? AND day = ?", (user_id, today)
+            ).fetchone()[0]
+    finally:
+        conn.close()
+
+    return limit - used
 
 def main():
     folder = Path("research_papers")

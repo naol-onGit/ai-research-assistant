@@ -1267,3 +1267,44 @@ def test_safe_llm_rejects_empty_replies():
 
     with pytest.raises(LLMUnavailableError):
         safe("question")
+
+from main import consume_quota, QuotaExceededError
+
+def test_consume_quota_counts_down(tmp_path):
+    db = str(tmp_path / "usage.db")
+
+    assert consume_quota("u1", 3, db_path=db, today="2026-12-20") == 2
+    assert consume_quota("u1", 3, db_path=db, today="2026-12-20") == 1
+    assert consume_quota("u1", 3, db_path=db, today="2026-12-20") == 0
+
+
+def test_consume_quota_blocks_after_the_limit(tmp_path):
+    db = str(tmp_path / "usage.db")
+    consume_quota("u1", 2, db_path=db, today="2026-12-20")
+    consume_quota("u1", 2, db_path=db, today="2026-12-20")
+
+    with pytest.raises(QuotaExceededError):
+        consume_quota("u1", 2, db_path=db, today="2026-12-20")
+
+
+def test_consume_quota_is_per_user(tmp_path):
+    db = str(tmp_path / "usage.db")
+    consume_quota("u1", 1, db_path=db, today="2026-12-20")
+
+    assert consume_quota("u2", 1, db_path=db, today="2026-12-20") == 0
+
+
+def test_consume_quota_resets_on_a_new_day(tmp_path):
+    db = str(tmp_path / "usage.db")
+    consume_quota("u1", 1, db_path=db, today="2026-12-20")
+
+    assert consume_quota("u1", 1, db_path=db, today="2026-12-21") == 0
+
+
+def test_consume_quota_validates_input(tmp_path):
+    db = str(tmp_path / "usage.db")
+
+    with pytest.raises(ValueError):
+        consume_quota("", 3, db_path=db)
+    with pytest.raises(ValueError):
+        consume_quota("u1", 0, db_path=db)
