@@ -1210,3 +1210,60 @@ def test_ingest_pdf_rejects_pdf_without_text(tmp_path):
 def test_ingest_pdf_requires_user_id(tmp_path):
     with pytest.raises(ValueError):
         ingest_pdf("", tmp_path / "paper.pdf", db_path=str(tmp_path / "db"))
+
+from main import make_safe_llm, LLMUnavailableError
+
+class FakeStatus:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+
+def http_error(status_code):
+    return requests.HTTPError("failed", response=FakeStatus(status_code))
+
+
+def llm_that_raises(error):
+    def llm(prompt):
+        raise error
+    return llm
+
+
+def test_safe_llm_passes_good_replies_through():
+    safe = make_safe_llm(lambda prompt: "SOURCE: PAPERS\nHi")
+
+    assert safe("question") == "SOURCE: PAPERS\nHi"
+
+
+def test_safe_llm_turns_rate_limit_into_friendly_error():
+    safe = make_safe_llm(llm_that_raises(http_error(429)))
+
+    with pytest.raises(LLMUnavailableError):
+        safe("question")
+
+
+def test_safe_llm_turns_server_error_into_friendly_error():
+    safe = make_safe_llm(llm_that_raises(http_error(503)))
+
+    with pytest.raises(LLMUnavailableError):
+        safe("question")
+
+
+def test_safe_llm_does_not_hide_wrong_key_errors():
+    safe = make_safe_llm(llm_that_raises(http_error(401)))
+
+    with pytest.raises(requests.HTTPError):
+        safe("question")
+
+
+def test_safe_llm_turns_timeouts_into_friendly_error():
+    safe = make_safe_llm(llm_that_raises(requests.Timeout("slow")))
+
+    with pytest.raises(LLMUnavailableError):
+        safe("question")
+
+
+def test_safe_llm_rejects_empty_replies():
+    safe = make_safe_llm(lambda prompt: "   ")
+
+    with pytest.raises(LLMUnavailableError):
+        safe("question")

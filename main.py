@@ -467,6 +467,34 @@ def make_openrouter_llm(api_key, model, timeout=60):
 
     return llm
 
+class LLMUnavailableError(Exception):
+    """Raised when the AI service cannot answer right now."""
+
+
+def make_safe_llm(llm):
+    """Wrap an llm function so temporary provider problems become one friendly error."""
+    def safe_llm(prompt):
+        try:
+            reply = llm(prompt)
+        except requests.HTTPError as error:
+            status = error.response.status_code if error.response is not None else 0
+            if status == 429 or status >= 500:
+                raise LLMUnavailableError(
+                    "The AI service is busy right now. Please try again in a minute."
+                ) from error
+            raise
+        except (requests.Timeout, requests.ConnectionError) as error:
+            raise LLMUnavailableError(
+                "Could not reach the AI service. Please try again."
+            ) from error
+
+        if not reply or not reply.strip():
+            raise LLMUnavailableError("The AI service returned an empty answer. Please try again.")
+
+        return reply
+
+    return safe_llm
+
 def main():
     folder = Path("research_papers")
     pdf_files = get_pdf_files(folder)
