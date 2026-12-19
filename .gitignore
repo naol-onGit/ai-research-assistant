@@ -16,3 +16,4 @@ e2e_demo_db/
 .env
 list_free_models.py
 openrouter_demo.py
+usage.db
