@@ -534,6 +534,50 @@ def consume_quota(user_id, limit, db_path="usage.db", today=None):
 
     return limit - used
 
+def refund_quota(user_id, db_path="usage.db", today=None):
+    """Give one question back to a user, for example when no answer could be produced."""
+    today = today or date.today().isoformat()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE usage SET count = count - 1 WHERE user_id = ? AND day = ? AND count > 0",
+                (user_id, today),
+            )
+    finally:
+        conn.close()
+
+
+def ask_question(
+    user_id,
+    question,
+    llm,
+    daily_limit=5,
+    top_k=3,
+    min_score=None,
+    db_path="chroma_db",
+    usage_db="usage.db",
+):
+    """Run the whole flow for one student question and return the answer with its source type."""
+    question = question.strip()
+    if not question:
+        raise ValueError("Question cannot be empty.")
+
+    remaining = consume_quota(user_id, daily_limit, db_path=usage_db)
+
+    try:
+        result = answer_question(
+            user_id, question, make_safe_llm(llm),
+            top_k=top_k, min_score=min_score, db_path=db_path,
+        )
+    except Exception:
+        refund_quota(user_id, db_path=usage_db)
+        raise
+
+    result["remaining_questions"] = remaining
+    return result
+
 def main():
     folder = Path("research_papers")
     pdf_files = get_pdf_files(folder)

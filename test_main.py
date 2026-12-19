@@ -1308,3 +1308,88 @@ def test_consume_quota_validates_input(tmp_path):
         consume_quota("", 3, db_path=db)
     with pytest.raises(ValueError):
         consume_quota("u1", 0, db_path=db)
+
+from main import refund_quota, ask_question
+
+def test_refund_quota_gives_one_question_back(tmp_path):
+    db = str(tmp_path / "usage.db")
+    consume_quota("u1", 2, db_path=db, today="2026-12-20")
+    consume_quota("u1", 2, db_path=db, today="2026-12-20")
+
+    refund_quota("u1", db_path=db, today="2026-12-20")
+
+    assert consume_quota("u1", 2, db_path=db, today="2026-12-20") == 0
+
+
+def test_refund_quota_never_goes_below_zero(tmp_path):
+    db = str(tmp_path / "usage.db")
+    consume_quota("u1", 2, db_path=db, today="2026-12-20")
+
+    refund_quota("u1", db_path=db, today="2026-12-20")
+    refund_quota("u1", db_path=db, today="2026-12-20")
+
+    assert consume_quota("u1", 2, db_path=db, today="2026-12-20") == 1
+
+
+def test_ask_question_returns_answer_and_remaining_count(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+
+    result = ask_question(
+        "u1", "car", lambda prompt: "SOURCE: PAPERS\nRSA is weak [1].",
+        daily_limit=3, db_path=str(tmp_path), usage_db=str(tmp_path / "usage.db"),
+    )
+
+    assert result["source"] == "PAPERS"
+    assert result["remaining_questions"] == 2
+
+
+def test_ask_question_blocks_without_calling_the_llm_when_quota_is_used_up(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+    usage = str(tmp_path / "usage.db")
+    calls = []
+
+    def spy_llm(prompt):
+        calls.append(prompt)
+        return "SOURCE: PAPERS\nOK"
+
+    ask_question("u1", "car", spy_llm, daily_limit=1, db_path=str(tmp_path), usage_db=usage)
+
+    with pytest.raises(QuotaExceededError):
+        ask_question("u1", "car", spy_llm, daily_limit=1, db_path=str(tmp_path), usage_db=usage)
+
+    assert len(calls) == 1
+
+
+def test_ask_question_refunds_the_quota_when_the_llm_is_busy(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+    usage = str(tmp_path / "usage.db")
+
+    with pytest.raises(LLMUnavailableError):
+        ask_question(
+            "u1", "car", llm_that_raises(http_error(429)),
+            daily_limit=1, db_path=str(tmp_path), usage_db=usage,
+        )
+
+    result = ask_question(
+        "u1", "car", lambda prompt: "SOURCE: PAPERS\nOK",
+        daily_limit=1, db_path=str(tmp_path), usage_db=usage,
+    )
+    assert result["remaining_questions"] == 0
+
+
+def test_ask_question_does_not_charge_for_an_empty_question(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.get_embedding_model", lambda: FakeModel())
+    store_rsa_chunk(tmp_path)
+    usage = str(tmp_path / "usage.db")
+
+    with pytest.raises(ValueError):
+        ask_question("u1", "   ", lambda prompt: "x", daily_limit=1, db_path=str(tmp_path), usage_db=usage)
+
+    result = ask_question(
+        "u1", "car", lambda prompt: "SOURCE: PAPERS\nOK",
+        daily_limit=1, db_path=str(tmp_path), usage_db=usage,
+    )
+    assert result["remaining_questions"] == 0
