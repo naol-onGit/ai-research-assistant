@@ -13,3 +13,6 @@ chroma_demo.py
 delete_demo.py
 e2e_demo.py
 e2e_demo_db/
+.env
+list_free_models.py
+openrouter_demo.py
