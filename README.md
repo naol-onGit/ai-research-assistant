@@ -1,87 +1,36 @@
 # AI Research Assistant
 
-A Python project that organizes research papers by discovering PDF files, displaying their file sizes, and exporting document metadata to a CSV inventory.
+Ask questions about your own research papers. Answers come from your PDFs when possible.
+If the papers do not contain the answer, the app says so clearly and answers from general
+knowledge instead. Verify those answers before using them.
 
-## Current Features
+## What you need
 
-- Discover PDF files in a research papers directory.
-- Display each PDF's filename and size in kilobytes.
-- Export document metadata to a CSV file.
-- Handle empty folders and empty file lists.
-- Test core functionality with pytest.
+- Windows with **Python 3.14** installed (python.org, tick "Add Python to PATH")
+- An internet connection (questions are answered by an AI service)
+- A free OpenRouter account and API key (openrouter.ai)
 
-## Project Structure
+## Set up (once)
 
-```text
-ai-research-assistant/
-├── research_papers/   # Research PDFs (not tracked by Git)
-├── main.py            # Application logic
-├── test_main.py       # Automated tests
-├── inventory.csv      # Generated CSV inventory (not tracked by Git)
-├── .gitignore         # Files and folders excluded from Git
-└── README.md          # Project documentation
-```
+1. Download or clone this project.
+2. Copy `.env.example` and name the copy `.env`.
+3. Open `.env` and replace `paste-your-key-here` with your OpenRouter key. Keep the file private.
+4. Double-click `start.bat`. The first run installs everything and downloads a small
+   language model, which can take several minutes.
 
-## Requirements
+## Use it
 
-- Python 3
-- pytest for running tests
+1. Type your name in the sidebar.
+2. Add one or more PDF papers.
+3. Ask a question. Check the sources shown under each answer.
 
-## Setup
+## Privacy
 
-Clone the repository and enter the project directory:
+Your papers stay on your computer. When you ask a question, the question and a few matching
+passages from your papers are sent to OpenRouter and the model provider behind it. Do not use
+the app for documents you are not allowed to share.
 
-```bash
-git clone <your-repository-url>
-cd ai-research-assistant
-```
+## Limits
 
-Create and activate a virtual environment on Windows PowerShell:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-Install pytest:
-
-```powershell
-python -m pip install pytest
-```
-
-## Usage
-
-1. Place research PDF files in the `research_papers/` directory.
-2. Run the application from the project root:
-
-```powershell
-python main.py
-```
-
-3. Check the generated `inventory.csv` file for the document inventory.
-
-## Running Tests
-
-Run the automated test suite:
-
-```powershell
-python -m pytest -v
-```
-
-The current test suite checks PDF discovery and CSV export behavior, including empty inputs.
-
-## Roadmap
-
-- [x] Discover PDF files.
-- [x] Display PDF file sizes.
-- [x] Export an inventory to CSV.
-- [x] Test PDF discovery and CSV export.
-- [ ] Extract text from research papers.
-- [ ] Clean and structure extracted text.
-- [ ] Search papers by keywords.
-- [ ] Build a research question-answering system.
-- [ ] Add a web interface.
-
-## Project Goal
-
-The long-term goal is to build an AI-powered research assistant that can help users explore research papers, search for relevant information, and answer questions grounded in the contents of their documents.
+Free AI models have daily limits and are sometimes busy. If an answer fails, wait a minute
+and try again.
