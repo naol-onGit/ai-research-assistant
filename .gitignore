@@ -17,3 +17,5 @@ e2e_demo_db/
 list_free_models.py
 openrouter_demo.py
 usage.db
+toy_app.py
+uploads/
