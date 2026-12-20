@@ -1393,3 +1393,30 @@ def test_ask_question_does_not_charge_for_an_empty_question(tmp_path, monkeypatc
         daily_limit=1, db_path=str(tmp_path), usage_db=usage,
     )
     assert result["remaining_questions"] == 0
+
+from main import list_user_documents
+
+def test_list_user_documents_returns_sorted_unique_names(tmp_path):
+    store_two_users(tmp_path)
+
+    assert list_user_documents("u1", db_path=str(tmp_path)) == ["a.pdf", "b.pdf"]
+
+
+def test_list_user_documents_only_shows_that_users_papers(tmp_path):
+    store_two_users(tmp_path)
+    delete_user_documents("u1", "a.pdf", db_path=str(tmp_path))
+
+    assert list_user_documents("u1", db_path=str(tmp_path)) == ["b.pdf"]
+    assert list_user_documents("u2", db_path=str(tmp_path)) == ["a.pdf", "b.pdf"]
+
+
+def test_list_user_documents_is_empty_for_a_user_with_no_papers(tmp_path):
+    store_two_users(tmp_path)
+
+    assert list_user_documents("nobody", db_path=str(tmp_path)) == []
+
+
+def test_list_user_documents_requires_user_id(tmp_path):
+    with pytest.raises(ValueError):
+        list_user_documents("", db_path=str(tmp_path))
+        

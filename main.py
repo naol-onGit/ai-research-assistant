@@ -578,6 +578,16 @@ def ask_question(
     result["remaining_questions"] = remaining
     return result
 
+def list_user_documents(user_id, db_path="chroma_db"):
+    """Return the sorted names of the papers a user has stored."""
+    if not user_id:
+        raise ValueError("user_id is required.")
+
+    collection = get_chroma_collection(db_path)
+    matches = collection.get(where={"user_id": user_id}, include=["metadatas"])
+
+    return sorted({metadata["source"] for metadata in matches["metadatas"]})
+
 def main():
     folder = Path("research_papers")
     pdf_files = get_pdf_files(folder)
